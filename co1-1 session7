@@ -1,0 +1,70 @@
+#include <array>
+#include <chrono>
+#include <cstdio>
+#include <stdexcept>
+using Money = long long;
+enum class Vehicle { TwoWheeler, Car, Bus, EV };
+struct Session { Vehicle vehicle; int hour, minutes, lot, month; bool weekend; };
+// month is a validated year-month key supplied by the entry system.
+class Permit {
+    int lot, month;
+public:
+    Permit(int l,int m):lot(l),month(m) {}
+    bool covers(const Session& s) const {
+        return lot==s.lot && month==s.month;
+    }
+};
+class Tariff {
+    static constexpr std::array<Money,4> rates{1500,3000,6000,2000};
+public:
+    static Money quote(const Session& s,const Permit* permit=nullptr) {
+        if (s.hour<0 || s.hour>=24 || s.minutes<=0 || s.lot<=0 || s.month<=0)
+            throw std::invalid_argument("invalid entry");
+        const auto base = rates.at(static_cast<size_t>(s.vehicle))
+                        * ((s.minutes+59LL)/60);
+        if (permit && permit->covers(s)) return 0;
+        if (s.weekend) return (base/100)*85;
+        const bool peak = (s.hour>=9 && s.hour<11) || (s.hour>=18 && s.hour<21);
+        return peak ? base+base/4 : base;
+    }
+};
+class Wallet {
+    static constexpr Money reserve=10000;
+    Money balance;
+public:
+    explicit Wallet(Money p):balance(p) {
+        if (p<0) throw std::invalid_argument("negative balance");
+    }
+    bool debit(Money fee) {
+        if (fee<0 || balance<reserve || fee>balance-reserve) return false;
+        balance-=fee;
+        return true;
+    }
+    Money remaining() const {return balance;}
+};
+int main(){
+    using V=Vehicle;
+    const Permit pass(1,202612);
+    struct Case {Session s; const Permit* p; Money fee,balance; bool ok;};
+    const Case tests[]={
+      {{V::EV,18,240,1,202612,false},&pass,0,10000,true},
+      {{V::EV,9,61,1,202612,false},nullptr,5000,15000,true},
+      {{V::EV,9,61,1,202612,true},nullptr,3400,13400,true},
+      {{V::Car,18,60,1,202612,true},nullptr,2550,12549,false},
+      {{V::Bus,21,60,1,202612,false},nullptr,6000,16000,true},
+      {{V::TwoWheeler,11,1,1,202612,true},nullptr,1275,11275,true},
+      {{V::EV,18,240,1,202612,true},&pass,0,10000,true},
+      {{V::EV,18,240,2,202612,false},&pass,10000,20000,true},
+      {{V::EV,18,240,1,202701,false},&pass,10000,20000,true},
+      {{V::Car,10,60,1,202612,false},&pass,0,9999,false},
+      {{V::Car,11,61,1,202612,false},nullptr,6000,16000,true}
+    };
+    for (const auto& t:tests) {
+        Wallet w(t.balance);
+        auto fee=Tariff::quote(t.s,t.p);
+        bool ok=w.debit(fee);
+        std::printf("Fee %lld, exit %s, balance %lld\n",fee,ok?"yes":"no",w.remaining());
+        if (fee!=t.fee || ok!=t.ok || w.remaining()!=t.balance-(ok?fee:0)) return 1;
+    }
+    std::puts("11/11 tests passed");
+}
