@@ -1,0 +1,65 @@
+#include <cassert>
+#include <iostream>
+#include <limits>
+#include <stdexcept>
+#include "Cafeteria.hpp"
+
+void bump(int a, int& b, int* c) { a += 5; b += 5; *c += 5; }
+
+// Round the final price to the nearest paisa, with ties rounded up.
+// Splitting off whole hundreds keeps even LLONG_MAX in range.
+long long discounted(long long bill, int percent) {
+    if (bill < 0 || percent < 0 || percent > 100)
+        throw std::invalid_argument("Invalid bill or discount");
+    int keep = 100 - percent;
+    return (bill / 100) * keep + ((bill % 100) * keep + 50) / 100;
+}
+
+void byValue(long long bill, int percent) {
+    bill = discounted(bill, percent);
+    std::cout << "Inside byValue = " << bill << '\n';
+}
+
+void byReference(long long& bill, int percent) {
+    bill = discounted(bill, percent);
+}
+
+bool byPointer(long long* bill, int percent) {
+    if (!bill) return false;
+    *bill = discounted(*bill, percent);
+    return true;
+}
+
+int main() {
+    int x = 10, y = 20, z = 30;
+    bump(x, y, &z);
+    std::cout << x << ' ' << y << ' ' << z << '\n';
+    int& r = y;
+    r *= 2;
+    std::cout << y << ' ' << r << '\n';
+    assert(x == 10 && y == 50 && z == 35 && &r == &y);
+
+    long long v = 15000, ref = v, ptr = v;
+    byValue(v, 10);
+    byReference(ref, 10);
+    bool updated = byPointer(&ptr, 10);
+    std::cout << "Caller (value, reference, pointer) = "
+              << v << ' ' << ref << ' ' << ptr << '\n';
+    std::cout << "Returned bill = " << discounted(v, 10) << '\n';
+    std::cout << "Bytes (long long, Order, Order*) = "
+              << sizeof(long long) << ' ' << sizeof(cafe::Order) << ' '
+              << sizeof(cafe::Order*) << '\n';
+
+    assert(updated && v == 15000 && ref == 13500 && ptr == ref);
+    assert(!byPointer(nullptr, 10));
+    assert(discounted(0, 50) == 0 && discounted(1, 50) == 1);
+    assert(discounted(15000, 100) == 0);
+    auto largest = std::numeric_limits<long long>::max();
+    assert(discounted(largest, 0) == largest);
+    for (int p : {-1, 101}) {
+        try { byReference(ref, p); return 1; }
+        catch (const std::invalid_argument&) { assert(ref == 13500); }
+    }
+    try { (void)discounted(-1, 10); return 2; }
+    catch (const std::invalid_argument&) {}
+}
