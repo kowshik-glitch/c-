@@ -1,0 +1,59 @@
+#include <array>
+#include <chrono>
+#include <cstdio>
+#include <stdexcept>
+using Money = long long;
+enum class Vehicle { TwoWheeler, Car, Bus };
+struct Session { Vehicle vehicle; int hour, minutes; };
+class Tariff {
+    static constexpr std::array<Money,3> rates{1500,3000,6000};
+public:
+    static Money quote(Session s) {
+        if (s.hour<0 || s.hour>=24 || s.minutes<=0)
+            throw std::invalid_argument("invalid entry");
+        const auto base = rates.at(static_cast<size_t>(s.vehicle))
+                        * ((s.minutes+59LL)/60);
+        const bool peak = (s.hour>=9 && s.hour<11) || (s.hour>=18 && s.hour<21);
+        return peak ? base+base/4 : base;
+    }
+};
+class Wallet {
+    static constexpr Money reserve=10000;
+    Money balance;
+public:
+    explicit Wallet(Money p):balance(p) {
+        if (p<0) throw std::invalid_argument("negative balance");
+    }
+    bool debit(Money fee) {
+        if (fee<0 || balance<reserve || fee>balance-reserve) return false;
+        balance-=fee;
+        return true;
+    }
+    Money remaining() const {return balance;}
+};
+int main() {
+    using V=Vehicle;
+    const Session sample[]={{V::TwoWheeler,9,60},{V::Car,11,61},
+        {V::Bus,18,60},{V::Bus,21,60},{V::Car,10,61}};
+    const Money expected[]={1875,6000,7500,6000,7500};
+    for (int i=0;i<5;++i) {
+        Money fee=Tariff::quote(sample[i]);
+        Wallet exact(10000+expected[i]), shortByOne(9999+expected[i]);
+        if (fee!=expected[i] || !exact.debit(fee) || exact.remaining()!=10000 ||
+            shortByOne.debit(fee) || shortByOne.remaining()!=9999+expected[i]) return 1;
+    }
+    std::puts("Five fee checks and ten wallet checks passed.");
+    for (int n : {2000,100000,1500000}) {
+        auto start=std::chrono::steady_clock::now();
+        Money total=0;
+        for (int i=0;i<n;++i) {
+            Wallet w(20000);
+            if (!w.debit(Tariff::quote(sample[i%5]))) return 2;
+            total+=20000-w.remaining();
+        }
+        auto elapsed=std::chrono::steady_clock::now()-start;
+        if (total!=28875LL*(n/5)) return 3;
+        std::printf("%d sessions: %lld paise, %lld us\n",n,total,
+            (long long)std::chrono::duration_cast<std::chrono::microseconds>(elapsed).count());
+    }
+}
